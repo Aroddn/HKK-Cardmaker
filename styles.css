@@ -242,7 +242,7 @@ button, select, input[type="checkbox"], .upload-button { cursor: pointer; }
 .background-image-position label { color: #586b71; font-size: 10px; }
 .background-image-position output { color: #274654; font-family: 'DM Mono', Consolas, monospace; }
 .background-image-position input[type="range"] { width: 100%; margin: 0; accent-color: #64875f; }
-.upload-control { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.upload-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 32px; }
 .upload-control input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .upload-button { padding: 6px 10px; color: #34525f; background: linear-gradient(180deg, #f9f1d0, #e5cb7f); border: 1px solid #c2a760; border-radius: 2px; box-shadow: inset 0 1px rgba(255,255,255,0.65), 0 1px 0 rgba(92,72,37,0.2); font-size: 11px; font-weight: 600; }
 .upload-button:hover { background: linear-gradient(180deg, #fdf7de, #ebd592); }
@@ -290,6 +290,7 @@ button, select, input[type="checkbox"], .upload-button { cursor: pointer; }
 .cost-input.cost-builder .cost-symbol, .card-cost.builder b { background: #667f50; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .cost-input.cost-sacrifice .cost-symbol, .card-cost.sacrifice b { background: #a0473f; clip-path: polygon(50% 0, 100% 25%, 85% 85%, 50% 100%, 15% 85%, 0 25%); }
 .cost-input .cost-symbol.has-resource-image, .card-cost b.has-resource-image { background: transparent; border: 0; border-radius: 0; box-shadow: none; clip-path: none; }
+.card-cost b.has-resource-image { overflow: visible; }
 .cost-value { position: relative; z-index: 1; width: 100%; min-width: 0; height: 100%; padding: 0px 0 0; color: #000; background: transparent; border: 0; border-radius: inherit; outline: 0; font-family: Cambria, 'Times New Roman', Georgia, serif; font-size: 11px; font-weight: 1000; line-height: 1; text-align: center; text-shadow: none; }
 .cost-value:focus-visible { background: #ffffff22; }
 .cost-name { color: #68767a; font-size: 9px; line-height: 1; }

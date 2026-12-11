@@ -13,7 +13,7 @@ Unofficial HKK Card Maker is a lightweight browser-based card designer for creat
 - Start with Rhatt as the base color and a VP cost of 1; reset restores these defaults
 - Mix up to two base colors with built-in validation rules; Színtelen, Bufa, and Narancs lap are exclusive
 - Card name, type, and subtype text color is determined by the selected base or combination, independently of selection order; white-text bases are listed in `whiteTextBases` in `app.js`
-- Download the final card as an image
+- Download the final card as a PNG containing its editable settings and original artwork, and reopen it with **Kártya betöltése**
 - Use transparent PNG base-card images where available, with JPG and fallback-color alternatives
 - Start with editable Lorem ipsum samples for rules and flavor text; insert inline ability icons, including once-per-turn and once-per-game variants
 - Emphasize selected ability text in bold, automatically shrink long text to fit, and display centered italic flavor text with matching weight
@@ -59,6 +59,8 @@ Adjust the `.card-rarity-icon.ultra-rare` rule in `styles.css` to change the Ult
 
 Edit `cardIconLayouts` near the top of `app.js` to resize each card icon and adjust its vertical position. Center-row icons line up left to right in selection order; deselecting and selecting an icon again moves it to the end. Their `y` setting is a vertical offset within the row and `size` is a percentage of the card's width. Left-side and separately placed icons also have individual `x`/`y` positions. The left-side group allows one icon or **Nincs**; PNG exports use the same layout as the preview.
 
+Center-row, left-side, and cost icons have a down-right shadow in the preview and PNG. Its offset, blur, and color are configured by `cardIconShadow` in `app.js`.
+
 The **Teszt** button beside **Ikonok** keeps the last selected icon visible in the preview while adjusting layouts, even after a page reload or form reset. The test-only icon does not appear in downloaded cards and the selection is remembered for the current browser tab session.
 
 The **Teszt** button beside **Alap színek** similarly previews the last selected faction without changing the card's actual faction or PNG export. It starts off with Narancs lap as the remembered preview.
@@ -77,4 +79,5 @@ For a number inside an inline Építő, Áldozás, VP, SZK, Nekron, ZSZ, Oltalom
 
 - No package install or build step is required.
 - The app stores custom uploaded images only in the browser session and does not save them to a server.
+- Exported PNGs include all editor settings and the original uploaded artwork as metadata. Anyone with the PNG can extract them, even if they are not visible on the card. Reopen an unmodified export with **Kártya betöltése** next to **Kép kiválasztása**; ordinary images and PNGs whose metadata was removed cannot be restored as editable cards. Image editors, sharing services, and optimization tools may strip this metadata.
 - Download output depends on the browser's canvas export capabilities.

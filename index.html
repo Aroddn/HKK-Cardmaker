@@ -14,18 +14,12 @@
       <div class="brand-lockup" aria-label="HKK Kártyakészítő">
         <div class="brand-mark">HKK</div>
         <div class="brand-copy">
-          <p class="brand-kicker">Magyar Fantasy Kártyajáték</p>
           <h1>NEM HIVATALOS HKK KÁRTYAKÉSZÍTŐ</h1>
         </div>
-      </div>
-      <div class="masthead-stamp" aria-label="Kártyakészítő verzió 1.0">
-        <span class="stamp-star">&#10022;</span>
-        <span>TERVEZŐ<br>KIADÁS 1.0</span>
       </div>
     </header>
 
     <nav class="toolbar" aria-label="Kártyaműveletek">
-      <span class="toolbar-location"><span class="tiny-led"></span> KÁRTYA SZERKESZTŐ</span>
       <div class="toolbar-actions">
         <button class="toolbar-button" id="reset-button" type="button" title="Minden kártyaadat törlése">
           <span aria-hidden="true">&#8634;</span> Visszaállítás
@@ -41,11 +35,7 @@
       <section class="editor-panel" aria-labelledby="editor-title">
         <div class="panel-heading">
           <div>
-            <p class="section-eyebrow">KÖVETKEZŐ LEGENDA</p>
             <h2 id="editor-title">Kártya adatai</h2>
-          </div>
-          <span class="step-tag">01 / ÉPÍTÉS</span>
-        </div>
 
         <form id="card-form">
           <div class="field-row">
@@ -92,10 +82,12 @@
           </fieldset>
 
           <div class="field-row image-field">
-            <label class="field-label" for="card-image">Kártyakép <span class="optional-label">OPCIONÁLIS</span></label>
+            <label class="field-label" for="card-image">Kártyakép</label>
             <div class="upload-control">
               <input id="card-image" name="image" type="file" accept="image/*">
               <label class="upload-button" for="card-image"><span aria-hidden="true">&#8682;</span> Kép kiválasztása</label>
+              <input id="card-import" type="file" accept="image/png,.png">
+              <label class="upload-button" for="card-import"><span aria-hidden="true">&#8682;</span> Kártya betöltése</label>
               <span class="file-name" id="file-name">Nincs kép kiválasztva</span>
             </div>
             <fieldset id="background-image-position-controls" class="background-image-position" hidden>
@@ -108,12 +100,13 @@
               <input id="background-image-scale" type="range" min="50" max="200" value="100">
             </fieldset>
             <span class="field-hint" id="image-error" role="alert" hidden></span>
+            <span class="field-hint" id="import-status" role="status" aria-live="polite"></span>
             <span class="field-hint">JPG, PNG vagy GIF. A készüléken marad.</span>
           </div>
 
           <fieldset class="field-row icon-fieldset">
             <legend class="field-label">
-              <span>Ikonok <span class="optional-label">A KÉP ALATT</span></span>
+              <span>Ikonok</span>
             </legend>
             <div class="icon-groups">
               <fieldset class="icon-option-group">
@@ -151,7 +144,7 @@
               </fieldset>
 
               <fieldset class="icon-option-group">
-                <legend>Bal oldal (több is választható, egymásra kerülnek)</legend>
+                <legend>Bal oszlop</legend>
                 <div class="icon-choices">
                   <label class="icon-choice"><input type="checkbox" name="sideIcon" value="élőholt">élőholt</label>
                   <label class="icon-choice"><input type="checkbox" name="sideIcon" value="erőd">erőd</label>
@@ -163,7 +156,7 @@
               </fieldset>
 
               <fieldset class="icon-option-group">
-                <legend>Külön elhelyezett ikonok</legend>
+                <legend>Egyéb</legend>
                 <div class="icon-choices">
                   <label class="icon-choice"><input type="checkbox" name="separateIcon" value="isteni" disabled>isteni</label>
                   <label class="icon-choice"><input type="checkbox" name="separateIcon" value="repül">repül</label>
@@ -176,7 +169,6 @@
           <div class="field-row cost-field">
             <div class="cost-heading">
               <span class="field-label">Költség</span>
-              <span class="field-hint">Bármilyen kombináció • szám vagy X</span>
             </div>
             <div class="cost-grid">
               <label class="cost-input cost-vp"><span class="cost-symbol"><img class="resource-image" src="resources/Cost/VP_transparent.png" alt="" aria-hidden="true"><span class="cost-glyph" aria-hidden="true">VP</span><input class="cost-value" name="vp" type="text" value="1" aria-label="VP költség"></span><span class="cost-name">VP</span></label>
@@ -438,11 +430,13 @@
               </span>
               <span><b id="text-count">0</b> karakter</span>
             </div>
-            <span class="field-hint">Jelöld ki a szöveget a Félkövér vagy Dőlt gombhoz. A hosszú szöveg automatikusan kisebb lesz. Az ikon a kijelölt helyre kerül. Számot is adhatsz az Építő, Áldozás, VP, SZK, Nekron, ZSZ, Oltalom és Reakció drágítás ikonokhoz, például [3VP] vagy [+1VP].</span>
+            <span class="field-hint">Jelöld ki a szöveget a Félkövér vagy Dőlt gombhoz.</span>
+            <span class="field-hint"> Számot is adhatsz az Építő, Áldozás, VP, SZK, Nekron, ZSZ, Oltalom és Reakció drágítás ikonokhoz, például [3Építő], [+1ZSZ], [2-XVP].</span>
+            <span class="field-hint"> Aktiválást kívánó képességeknél is adható meg szöveg, például [Játékonként egyszerX]. Csak 2 karakter hosszú lehet.</span>
           </div>
 
           <div class="field-row text-field">
-            <label class="field-label" for="card-flavor-text">Ízszöveg</label>
+            <label class="field-label" for="card-flavor-text">Hangulat szöveg</label>
             <textarea id="card-flavor-text" name="flavorText" rows="2" maxlength="180" placeholder="Írd le a kártya hangulati szövegét..."></textarea>
           </div>
           <fieldset class="field-row text-adjustments">
@@ -454,17 +448,13 @@
             <span class="field-hint text-fit-warning" id="text-fit-warning" role="status" hidden></span>
           </fieldset>
         </form>
-
-        <div class="editor-footnote"><span class="footnote-gem">&#9670;</span> A módosítások azonnal látszanak a kártyán.</div>
       </section>
 
       <section class="preview-panel" aria-labelledby="preview-title">
         <div class="preview-heading">
           <div>
-            <p class="section-eyebrow">ÉLŐ ELŐNÉZET</p>
-            <h2 id="preview-title">A kártyád</h2>
+            <h2 id="preview-title">Kártya előnézet</h2>
           </div>
-          <span class="preview-status"><span></span> KÉSZ</span>
         </div>
 
         <div class="preview-stage">
@@ -518,12 +508,6 @@
         </div>
       </section>
     </main>
-
-    <footer class="page-footer">
-      <span>HKK KÁRTYAKÉSZÍTŐ</span>
-      <span class="footer-center">NEM HIVATALOS, FAN-MADE KÁRTYATERVEZŐ</span>
-      <span>KÉSZ. 2000 <span class="footer-star">&#10022;</span></span>
-    </footer>
   </div>
 </body>
 </html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Card icon shadow test</title>
+  <style>iframe { position: absolute; left: -10000px; width: 800px; height: 1000px; }</style>
+</head>
+<body>
+  <h1>Card icon shadow test</h1>
+  <p>Serve the repository root and open <code>/tests/ancient-magic-shadow.html</code>.</p>
+  <p id="summary" role="status">Waiting for the editor.</p>
+  <iframe title="Card editor" src="../index.html"></iframe>
+  <script>
+    const frame = document.querySelector('iframe');
+    const summary = document.querySelector('#summary');
+    function assert(condition, message) {
+      if (!condition) throw new Error(message);
+    }
+    async function pixels(win, blob) {
+      const bitmap = await win.createImageBitmap(blob);
+      const canvas = win.document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return context.getImageData(0, 0, canvas.width, canvas.height);
+    }
+    frame.addEventListener('load', async () => {
+      const win = frame.contentWindow;
+      const doc = frame.contentDocument;
+      try {
+        const inputs = [...doc.querySelectorAll('input[name="icon"]:not(:disabled), input[name="sideIcon"]:not(:disabled)')];
+        for (const input of inputs) {
+          input.checked = true;
+        }
+        doc.querySelector('input[name="separateIcon"][value="repül"]').checked = true;
+        doc.querySelectorAll('.cost-value').forEach((input) => { input.value = '2'; });
+        doc.querySelector('input[name="icon"][value="ősmágia"]')
+          .dispatchEvent(new win.Event('change', { bubbles: true }));
+        await doc.fonts.ready;
+        await Promise.all([...doc.querySelectorAll('#hkk-card img')]
+          .map((image) => image.decode().catch(() => {})));
+        let ancient = doc.querySelector('[data-icon-name="ősmágia"] img');
+        const shadowed = [...doc.querySelectorAll(
+          '.card-band-icon-center-item img, .card-band-icon-side-item img, #preview-costs img'
+        )];
+        assert(shadowed.length === inputs.length + 6, 'Some selected icons are missing.');
+        for (const image of shadowed) {
+          await image.decode();
+          assert(win.getComputedStyle(image).filter.startsWith('drop-shadow('), `${image.src} has no preview shadow.`);
+        }
+        for (const image of doc.querySelectorAll('.card-band-icons-positioned img')) {
+          assert(win.getComputedStyle(image).filter === 'none', 'A separately positioned icon has a shadow.');
+        }
+        assert(win.getComputedStyle(doc.querySelector('#preview-costs b')).overflow === 'visible',
+          'The cost shadow is clipped.');
+
+        const drawn = new Map();
+        const separate = [...doc.querySelectorAll('.card-band-icons-positioned img')];
+        const unshadowed = new Map();
+        const amounts = [];
+        const prototype = win.CanvasRenderingContext2D.prototype;
+        const originalDraw = prototype.drawImage;
+        const originalText = prototype.fillText;
+        prototype.drawImage = function (image, ...args) {
+          if (shadowed.includes(image)) {
+            drawn.set(image, this.shadowOffsetX > 0 && this.shadowOffsetY > 0 &&
+              this.shadowBlur > 0 && this.shadowColor !== 'rgba(0, 0, 0, 0)');
+          }
+          if (separate.includes(image)) unshadowed.set(image, this.shadowBlur === 0);
+          return originalDraw.call(this, image, ...args);
+        };
+        prototype.fillText = function (text, ...args) {
+          if (text === '2') amounts.push(this.shadowBlur === 0);
+          return originalText.call(this, text, ...args);
+        };
+        try {
+          await win.renderCardPng();
+        } finally {
+          prototype.drawImage = originalDraw;
+          prototype.fillText = originalText;
+        }
+        assert(shadowed.every((image) => drawn.get(image)), 'An exported icon is missing its shadow.');
+        assert(separate.length === 2 && separate.every((image) => unshadowed.get(image)),
+          'A separately positioned icon has an exported shadow.');
+        assert(amounts.length === 6 && amounts.every(Boolean), 'Cost numbers have an exported shadow.');
+        inputs.forEach((input) => { input.checked = input.value === 'ősmágia'; });
+        doc.querySelector('input[name="separateIcon"][value="repül"]').checked = false;
+        doc.querySelectorAll('.cost-value').forEach((input) => { input.value = ''; });
+        doc.querySelector('input[name="icon"][value="ősmágia"]')
+          .dispatchEvent(new win.Event('change', { bubbles: true }));
+        await Promise.all([...doc.querySelectorAll('#hkk-card img')].map((image) => image.decode().catch(() => {})));
+        ancient = doc.querySelector('[data-icon-name="ősmágia"] img');
+        const withShadow = await pixels(win, await win.renderCardPng());
+        const cardRect = doc.querySelector('#base-color-layers').getBoundingClientRect();
+        const iconRect = ancient.getBoundingClientRect();
+        const centerX = (iconRect.left + iconRect.width / 2 - cardRect.left) * withShadow.width / cardRect.width;
+        const centerY = (iconRect.top + iconRect.height / 2 - cardRect.top) * withShadow.height / cardRect.height;
+        const margin = withShadow.width * 0.02;
+        const halfWidth = iconRect.width * withShadow.width / cardRect.width / 2 + margin;
+        const halfHeight = iconRect.height * withShadow.height / cardRect.height / 2 + margin;
+        win.eval("cardIconShadow.color = 'transparent'");
+        const withoutShadow = await pixels(win, await win.renderCardPng());
+        let changed = 0;
+        let totalX = 0;
+        let totalY = 0;
+        for (let y = Math.floor(centerY - halfHeight); y <= Math.ceil(centerY + halfHeight); y++) {
+          for (let x = Math.floor(centerX - halfWidth); x <= Math.ceil(centerX + halfWidth); x++) {
+            const i = (y * withShadow.width + x) * 4;
+            if (withShadow.data[i] !== withoutShadow.data[i] ||
+                withShadow.data[i + 1] !== withoutShadow.data[i + 1] ||
+                withShadow.data[i + 2] !== withoutShadow.data[i + 2]) {
+              changed++;
+              totalX += x;
+              totalY += y;
+            }
+          }
+        }
+        assert(changed > 100, 'The exported PNG has no visible shadow.');
+        assert(totalX / changed > centerX && totalY / changed > centerY,
+          `The exported shadow is not down and right: ${totalX / changed}, ${totalY / changed} versus ${centerX}, ${centerY}.`);
+        summary.textContent = 'PASS: center, left-side, and cost icons have a down-right shadow in the preview and PNG.';
+        summary.dataset.result = 'pass';
+      } catch (error) {
+        summary.textContent = `FAIL: ${error.message}`;
+        summary.dataset.result = 'fail';
+      }
+    }, { once: true });
+  </script>
+</body>
+</html>

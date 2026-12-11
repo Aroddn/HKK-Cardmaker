@@ -69,6 +69,8 @@ form.querySelectorAll('.icon-option-group input[name="icon"], .icon-option-group
 });
 // Center-row y is a vertical offset; positioned icons use card x/y percentages.
 // Size is a percentage of the card width.
+const cardIconShadow = { x: 1.2, y: 1.2, blur: 0.8, color: 'rgba(0, 0, 0, 2)' };
+const cardIconShadowFilter = `drop-shadow(${cardIconShadow.x}cqw ${cardIconShadow.y}cqw ${cardIconShadow.blur}cqw ${cardIconShadow.color})`;
 const cardIconLayouts = new Map([
   ['életkioltó', { group: 'center', y: -15, size: 10 }],
   ['ereklye', { group: 'center', y: -17.5, size: 7.1 }],
@@ -85,7 +87,7 @@ const cardIconLayouts = new Map([
   ['Oltalom', { group: 'center', y: -17, size: 8.8 }],
   ['Szörnykomponens', { group: 'center', y: -17, size: 9.5 }],
   ['ősmágia', { group: 'center', y: -25, size: 11 }],
-  ['Reakció drágítás', { group: 'center', y: -17, size: 9.5 }],
+  ['Reakció drágítás', { group: 'center', y: -17, size: 10 }],
   ['rezisztencia', { group: 'center', y: -17, size: 9.5 }],
   ['sav', { group: 'center', y: -15, size: 8.5 }],
   ['tűz', { group: 'center', y: -17, size: 7.7 }],
@@ -606,7 +608,7 @@ function updateFactionControls(message) {
     : rule.allowOrange
       ? ''
       : 'Ez a szabály nem engedi a Narancs lap színt.';
-  const standardGuidance = message || 'Legfeljebb kettőt válassz. A Színtelen, a Bufa és a Narancs lap nem kombinálható más színnel.';
+  const standardGuidance = message || 'Legfeljebb kettőt választhatsz. A Színtelen, a Bufa és a Narancs lap nem kombinálható más színnel.';
   document.querySelector('#faction-guidance').textContent = [ruleGuidance, standardGuidance].filter(Boolean).join(' ');
 }
 
@@ -1079,6 +1081,7 @@ function updatePreview() {
   selectedBandIcons.forEach((iconName) => {
     const icon = document.createElement('span');
     icon.className = 'card-band-icon';
+    icon.dataset.iconName = iconName;
     const iconValue = bandIconValues.get(iconName);
     const iconLabel = iconValue ? `${iconName}: ${iconValue}` : iconName;
     icon.title = iconLabel;
@@ -1113,6 +1116,7 @@ function updatePreview() {
       const image = document.createElement('img');
       image.src = assetPath;
       image.alt = '';
+      if (layout.group === 'center' || layout.group === 'side') image.style.filter = cardIconShadowFilter;
       icon.append(image);
       if (iconValue) {
         const value = document.createElement('span');
@@ -1151,11 +1155,17 @@ function updatePreview() {
 
   document.querySelector('#preview-costs').innerHTML = costDetails.map(({ key, label, symbol, style, image }) => {
     const amount = String(values.get(key) || '').trim();
+    const escapedAmount = amount.replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
     return amount
-      ? `<span class="card-cost ${style}" aria-label="${label}: ${amount}"><b aria-hidden="true"><img class="resource-image" src="${image}" alt=""><span class="cost-glyph">${symbol}</span><span class="cost-amount">${amount}</span></b></span>`
+      ? `<span class="card-cost ${style}" aria-label="${label}: ${escapedAmount}"><b aria-hidden="true"><img class="resource-image" src="${image}" alt=""><span class="cost-glyph">${symbol}</span><span class="cost-amount">${escapedAmount}</span></b></span>`
       : '';
   }).join('');
 
+  document.querySelectorAll('#preview-costs img').forEach((image) => {
+    image.style.filter = cardIconShadowFilter;
+  });
   watchResourceImages(document.querySelector('#preview-costs'));
   fitCostAmounts();
 }
@@ -1305,8 +1315,7 @@ form.querySelectorAll('.icon-choice-numeric').forEach((choice) => {
 });
 factionInputs.forEach((input) => input.addEventListener('change', handleFactionChange));
 
-imageInput.addEventListener('change', async () => {
-  const file = imageInput.files[0];
+async function setCardImage(file) {
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = null;
   previewImage.removeAttribute('src');
@@ -1345,7 +1354,8 @@ imageInput.addEventListener('change', async () => {
     imageError.hidden = false;
     updatePreview();
   }
-});
+}
+imageInput.addEventListener('change', () => setCardImage(imageInput.files[0]));
 
 document.querySelector('#reset-button').addEventListener('click', () => {
   form.reset();
@@ -1358,6 +1368,7 @@ document.querySelector('#reset-button').addEventListener('click', () => {
   fileName.textContent = 'Nincs kép kiválasztva';
   imageError.hidden = true;
   imageError.textContent = '';
+  document.querySelector('#import-status').textContent = '';
   form.querySelectorAll('.icon-choice-numeric').forEach((choice) => {
     const toggle = choice.querySelector('input[name="icon"]');
     const valueInput = choice.querySelector('.icon-value, .icon-quantity');
@@ -1367,6 +1378,201 @@ document.querySelector('#reset-button').addEventListener('click', () => {
   applyCardRuleRestrictions();
   updateFactionControls();
   updatePreview();
+});
+
+const cardMetadataKeyword = 'HKK Cardmaker';
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+
+function cardStateControls() {
+  return [...form.querySelectorAll('input:not([type="file"]), select, textarea')];
+}
+
+function controlKey(control) {
+  return control.id || `${control.name}:${control.type === 'checkbox' ? control.value : ''}`;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function snapshotCardState() {
+  const controls = cardStateControls().map((control) => [
+    controlKey(control),
+    control.type === 'checkbox' ? control.checked : control.value
+  ]);
+  return {
+    version: 1,
+    controls,
+    centerIconOrder: [...centerIconSelectionOrder],
+    artwork: imageUrl ? imageInput.files[0] : null
+  };
+}
+
+async function captureCardState(snapshot = snapshotCardState()) {
+  const file = snapshot.artwork;
+  return {
+    ...snapshot,
+    artwork: file ? { name: file.name, data: await readFileAsDataUrl(file) } : null
+  };
+}
+
+function pngCrc(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+async function addCardMetadata(blob, state) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (!pngSignature.every((byte, index) => bytes[index] === byte) ||
+      bytes.length < 20 || new TextDecoder().decode(bytes.slice(-8, -4)) !== 'IEND') {
+    throw new Error('Invalid PNG produced by canvas.');
+  }
+  const text = new TextEncoder().encode(`${cardMetadataKeyword}\0\0\0\0\0${JSON.stringify(state)}`);
+  const chunk = new Uint8Array(text.length + 12);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, text.length);
+  chunk.set([105, 84, 88, 116], 4);
+  chunk.set(text, 8);
+  view.setUint32(chunk.length - 4, pngCrc(chunk.subarray(4, -4)));
+  return new Blob([bytes.subarray(0, -12), chunk, bytes.subarray(-12)], { type: 'image/png' });
+}
+
+async function readCardMetadata(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 20 || !pngSignature.every((byte, index) => bytes[index] === byte)) {
+    throw new Error('Not a PNG.');
+  }
+  const view = new DataView(bytes.buffer);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const prefix = new TextEncoder().encode(`${cardMetadataKeyword}\0\0\0\0\0`);
+  let state = null;
+  let offset = 8;
+  let ended = false;
+  while (offset + 12 <= bytes.length) {
+    const length = view.getUint32(offset);
+    const end = offset + length + 12;
+    if (end > bytes.length) throw new Error('Truncated PNG chunk.');
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    const data = bytes.subarray(offset + 8, end - 4);
+    if (type === 'iTXt' && prefix.every((byte, index) => data[index] === byte)) {
+      if (state || pngCrc(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) {
+        throw new Error('Invalid card metadata.');
+      }
+      state = JSON.parse(decoder.decode(data.subarray(prefix.length)));
+    }
+    offset = end;
+    if (type === 'IEND') {
+      ended = true;
+      break;
+    }
+  }
+  if (!ended || offset !== bytes.length || !state) throw new Error('Card metadata not found.');
+  return state;
+}
+
+async function validateImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function prepareCardState(state) {
+  const controls = cardStateControls();
+  const available = new Map(controls.map((control) => [controlKey(control), control]));
+  if (!state || state.version !== 1 || !Array.isArray(state.controls) ||
+      state.controls.length !== controls.length || !Array.isArray(state.centerIconOrder)) {
+    throw new Error('Unsupported card metadata.');
+  }
+  const values = new Map();
+  for (const entry of state.controls) {
+    if (!Array.isArray(entry) || entry.length !== 2 || !available.has(entry[0]) || values.has(entry[0])) {
+      throw new Error('Invalid card control.');
+    }
+    const control = available.get(entry[0]);
+    const value = entry[1];
+    if (control.type === 'checkbox' ? typeof value !== 'boolean' : typeof value !== 'string') {
+      throw new Error('Invalid card control value.');
+    }
+    if (control.tagName === 'SELECT' && ![...control.options].some((option) => option.value === value)) {
+      throw new Error('Unknown card option.');
+    }
+    values.set(entry[0], value);
+  }
+  const selectedIcons = controls.filter((control) => control.name === 'icon' && values.get(controlKey(control)))
+    .map((control) => control.value);
+  if (state.centerIconOrder.length !== selectedIcons.length ||
+      new Set(state.centerIconOrder).size !== selectedIcons.length ||
+      state.centerIconOrder.some((icon) => !selectedIcons.includes(icon))) {
+    throw new Error('Invalid icon order.');
+  }
+  let artwork = null;
+  if (state.artwork !== null) {
+    if (!state.artwork || typeof state.artwork.name !== 'string' ||
+        typeof state.artwork.data !== 'string' || !/^data:image\/[^;,]+;base64,/i.test(state.artwork.data)) {
+      throw new Error('Invalid artwork metadata.');
+    }
+    const response = await fetch(state.artwork.data);
+    const blob = await response.blob();
+    artwork = new File([blob], state.artwork.name, { type: blob.type });
+    await validateImage(artwork);
+  }
+  return { controls, values, artwork };
+}
+
+const cardImport = document.querySelector('#card-import');
+cardImport.addEventListener('change', async () => {
+  const file = cardImport.files[0];
+  if (!file) return;
+  const status = document.querySelector('#import-status');
+  status.textContent = '';
+  cardImport.disabled = true;
+  try {
+    const state = await readCardMetadata(file);
+    await validateImage(file);
+    const { controls, values, artwork } = await prepareCardState(state);
+    controls.forEach((control) => {
+      const value = values.get(controlKey(control));
+      if (control.type === 'checkbox') control.checked = value;
+      else control.value = value;
+    });
+    centerIconSelectionOrder.clear();
+    state.centerIconOrder.forEach((icon) => centerIconSelectionOrder.add(icon));
+    form.querySelectorAll('.icon-choice-numeric').forEach((choice) => {
+      const enabled = choice.querySelector('input[name="icon"]').checked;
+      const input = choice.querySelector('.icon-value, .icon-quantity');
+      input.hidden = !enabled;
+      input.disabled = !enabled;
+    });
+    applyCardRuleRestrictions();
+    updateFactionControls();
+    const transfer = new DataTransfer();
+    if (artwork) transfer.items.add(artwork);
+    imageInput.files = transfer.files;
+    await setCardImage(artwork);
+    status.textContent = 'A kártya adatai betöltve.';
+  } catch (error) {
+    console.error(error);
+    status.textContent = 'A kártya nem tölthető be. Válassz az alkalmazással mentett, érvényes PNG-fájlt.';
+  } finally {
+    cardImport.value = '';
+    cardImport.disabled = false;
+  }
 });
 
 function getCanvasRect(element, renderRect, scaleX, scaleY) {
@@ -1450,7 +1656,17 @@ function drawContain(context, image, rect) {
   context.drawImage(image, rect.x + (rect.width - width) / 2, rect.y + (rect.height - height) / 2, width, height);
 }
 
-async function renderCardPng() {
+function drawShadowedIcon(context, image, rect, cardWidth) {
+  context.save();
+  context.shadowColor = cardIconShadow.color;
+  context.shadowOffsetX = cardWidth * cardIconShadow.x / 100;
+  context.shadowOffsetY = cardWidth * cardIconShadow.y / 100;
+  context.shadowBlur = cardWidth * cardIconShadow.blur / 50;
+  drawContain(context, image, rect);
+  context.restore();
+}
+
+async function renderCardPng(onRenderStart) {
   await Promise.all([...document.querySelectorAll('#preview-text img')]
     .map((image) => image.decode().catch(() => {})));
   const rarityIcon = document.querySelector('#preview-rarity-icon');
@@ -1467,6 +1683,7 @@ async function renderCardPng() {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas rendering is unavailable.');
   context.imageSmoothingQuality = 'high';
+  if (onRenderStart) onRenderStart();
 
   const baseLayers = [...document.querySelectorAll('#base-color-layers .card-base-layer')];
   if (card.dataset.backgroundImageMode === 'true' && backgroundCardImage.naturalWidth) {
@@ -1586,7 +1803,7 @@ async function renderCardPng() {
         context.restore();
       }
     } else {
-      drawContain(context, symbolImage, rect);
+      drawShadowedIcon(context, symbolImage, rect, exportWidth);
     }
     const amount = badge.querySelector('.cost-amount');
     const amountRect = getCanvasRect(amount, renderRect, scaleX, scaleY);
@@ -1623,7 +1840,10 @@ async function renderCardPng() {
     const rect = getCanvasRect(icon, renderRect, scaleX, scaleY);
     const image = icon.querySelector('img');
     if (image?.naturalWidth) {
-      drawContain(context, image, getCanvasRect(image, renderRect, scaleX, scaleY));
+      const iconRect = getCanvasRect(image, renderRect, scaleX, scaleY);
+      const group = cardIconLayouts.get(icon.dataset.iconName)?.group;
+      if (group === 'center' || group === 'side') drawShadowedIcon(context, image, iconRect, exportWidth);
+      else drawContain(context, image, iconRect);
     } else {
       context.fillStyle = '#fffdf7';
       context.strokeStyle = '#514b3b';
@@ -1738,7 +1958,9 @@ downloadButton.addEventListener('click', async () => {
     const loadedImages = [...card.querySelectorAll('img')].filter((image) => image.complete && image.naturalWidth > 0);
     await Promise.all(loadedImages.map((image) => image.decode().catch(() => null)));
     await document.fonts.ready;
-    const blob = await renderCardPng();
+    let snapshot;
+    const image = await renderCardPng(() => { snapshot = snapshotCardState(); });
+    const blob = await addCardMetadata(image, await captureCardState(snapshot));
     if (saveFilePromise) {
       const saveResult = await saveFilePromise;
       if ('error' in saveResult) throw saveResult.error;

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Card metadata tests</title>
+  <style>iframe { position: absolute; left: -10000px; width: 800px; height: 1000px; }</style>
+</head>
+<body>
+  <h1>Card metadata tests</h1>
+  <p>Serve the repository root and open <code>/tests/card-metadata.html</code>.</p>
+  <p id="summary" role="status">Waiting for the editor.</p>
+  <ol id="results"></ol>
+  <iframe title="Card editor" src="../index.html"></iframe>
+  <script>
+    const frame = document.querySelector('iframe');
+    const results = document.querySelector('#results');
+    const summary = document.querySelector('#summary');
+    function assert(condition, message) {
+      if (!condition) throw new Error(message);
+    }
+    async function waitFor(condition) {
+      for (let i = 0; i < 500; i++) {
+        if (condition()) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('Timed out waiting for the editor.');
+    }
+    function selectFile(input, file, win) {
+      const transfer = new win.DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    }
+    async function runTests() {
+      const win = frame.contentWindow;
+      const doc = frame.contentDocument;
+      let saved;
+      win.showSaveFilePicker = async () => ({
+        name: 'card.png',
+        createWritable: async () => ({
+          write: async (blob) => { saved = blob; },
+          close: async () => {},
+          abort: async () => {}
+        })
+      });
+      const change = (selector, value) => {
+        const input = doc.querySelector(selector);
+        if (input.type === 'checkbox') input.checked = value;
+        else input.value = value;
+        input.dispatchEvent(new win.Event('change', { bubbles: true }));
+      };
+      const state = () => win.eval('captureCardState()');
+      const download = async () => {
+        saved = null;
+        doc.querySelector('#download-button').click();
+        await waitFor(() => saved || doc.querySelector('#download-status').dataset.state === 'error');
+        assert(saved, 'The PNG was not saved.');
+        return saved;
+      };
+      const importFile = async (file) => {
+        selectFile(doc.querySelector('#card-import'), file, win);
+        await waitFor(() => !doc.querySelector('#card-import').disabled);
+        return doc.querySelector('#import-status').textContent;
+      };
+      const tests = [
+        ['round-trips all controls, icon order, and original artwork through the download button', async () => {
+          change('#card-name', 'Ősi árvíztűrő');
+          change('input[name="faction"][value="rhatt"]', false);
+          change('input[name="faction"][value="sheran"]', true);
+          change('input[name="icon"][value="villám"]', true);
+          change('input[name="icon"][value="Oltalom"]', true);
+          change('input[name="protection"]', '3');
+          change('#center-icon-offset-x', '2.5');
+          change('#background-image-horizontal', '17');
+          change('#metadata-mode', 'rule-card');
+          change('#card-rule-text', 'Szabály szöveg');
+          change('#card-type', 'rejtett típus');
+          change('#card-rarity', 'Ultra ritka');
+          change('input[name="vp"]', '4');
+          change('#card-power', '5');
+          change('#card-toughness', '6');
+          change('#card-text', '**szöveg** [VP]');
+          change('#card-flavor-text', 'Árvíztűrő tükörfúrógép');
+          const canvas = doc.createElement('canvas');
+          canvas.width = canvas.height = 2;
+          canvas.getContext('2d').fillRect(0, 0, 2, 2);
+          const artwork = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          selectFile(doc.querySelector('#card-image'), new win.File([artwork], 'eredeti.png', { type: 'image/png' }), win);
+          await waitFor(() => doc.querySelector('#file-name').textContent === 'eredeti.png');
+          const original = await state();
+          const png = await download();
+          const image = new win.Image();
+          const url = win.URL.createObjectURL(png);
+          try { image.src = url; await image.decode(); } finally { win.URL.revokeObjectURL(url); }
+          doc.querySelector('#reset-button').click();
+          const message = await importFile(new win.File([png], 'card.png', { type: 'image/png' }));
+          assert(message.includes('betöltve'), message);
+          assert(JSON.stringify(await state()) === JSON.stringify(original), 'The restored state differs from the original.');
+        }],
+        ['round-trips a card without artwork', async () => {
+          doc.querySelector('#reset-button').click();
+          change('#card-name', 'Kép nélkül');
+          const original = await state();
+          const png = await download();
+          change('#card-name', 'Másik');
+          await importFile(new win.File([png], 'card.png', { type: 'image/png' }));
+          assert(JSON.stringify(await state()) === JSON.stringify(original), 'The card without artwork was not restored.');
+        }],
+        ['rejects ordinary PNGs without changing the card', async () => {
+          const original = await state();
+          const canvas = doc.createElement('canvas');
+          const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const message = await importFile(new win.File([png], 'ordinary.png', { type: 'image/png' }));
+          assert(message.includes('nem tölthető be'), 'The missing metadata should be reported.');
+          assert(JSON.stringify(await state()) === JSON.stringify(original), 'Rejected imports must not change the card.');
+        }],
+        ['rejects corrupted card metadata without changing the card', async () => {
+          const png = await download();
+          const bytes = new Uint8Array(await png.arrayBuffer());
+          const marker = new TextEncoder().encode('HKK Cardmaker');
+          const index = bytes.findIndex((byte, position) =>
+            marker.every((value, offset) => bytes[position + offset] === value));
+          assert(index >= 0, 'The metadata chunk is missing.');
+          bytes[index + marker.length + 5] ^= 1;
+          const original = await state();
+          const message = await importFile(new win.File([bytes], 'broken.png', { type: 'image/png' }));
+          assert(message.includes('nem tölthető be'), 'Corrupted metadata should be reported.');
+          assert(JSON.stringify(await state()) === JSON.stringify(original), 'Corrupted metadata changed the card.');
+        }],
+        ['treats imported cost values as text', async () => {
+          const value = '<img src=x onerror=alert(1)>';
+          change('input[name="vp"]', value);
+          const png = await download();
+          doc.querySelector('#reset-button').click();
+          await importFile(new win.File([png], 'card.png', { type: 'image/png' }));
+          const amount = doc.querySelector('#preview-costs .cost-amount');
+          assert(amount.textContent === value && !amount.querySelector('img'), 'The cost was interpreted as HTML.');
+        }]
+      ];
+      let failed = 0;
+      for (const [name, test] of tests) {
+        const item = document.createElement('li');
+        try {
+          await test();
+          item.textContent = `PASS: ${name}`;
+        } catch (error) {
+          failed++;
+          item.textContent = `FAIL: ${name}: ${error.message}`;
+        }
+        results.append(item);
+      }
+      summary.textContent = `${tests.length - failed} passed, ${failed} failed.`;
+      summary.dataset.result = failed ? 'fail' : 'pass';
+    }
+    frame.addEventListener('load', runTests, { once: true });
+  </script>
+</body>
+</html>
